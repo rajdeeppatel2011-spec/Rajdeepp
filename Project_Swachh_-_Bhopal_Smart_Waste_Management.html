@@ -1,0 +1,1809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Swachh | Bhopal Smart Waste & Civic Portal</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet.js CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Inter & Noto Sans Devanagari -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans Devanagari', 'sans-serif'],
+          },
+          colors: {
+            swachh: {
+              emerald: '#10B981',
+              dark: '#0F172A',
+              amber: '#F59E0B',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar & map adjustments */
+    body {
+      font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    .leaflet-container {
+      z-index: 10;
+      border-radius: 0.75rem;
+      font-family: 'Inter', sans-serif;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.8); opacity: 0.8; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+    .pulse-marker::before {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 9999px;
+      background: inherit;
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      z-index: -1;
+    }
+    .scan-line {
+      animation: scan 2s linear infinite;
+    }
+    @keyframes scan {
+      0%, 100% { top: 8%; }
+      50% { top: 88%; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-lg border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3 gap-3">
+        
+        <!-- Brand Logo & Civic Badge -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 font-extrabold shadow-md shadow-emerald-500/20">
+              <i data-lucide="recycle" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold text-lg tracking-tight text-white" data-i18n="appName">Project Swachh</span>
+                <span class="text-[10px] uppercase font-bold tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                  BMC Ward 54 • Bhopal
+                </span>
+              </div>
+              <p class="text-xs text-slate-400" data-i18n="tagline">Badanpur & Shakti Nagar Smart Sanitation Grid</p>
+            </div>
+          </div>
+
+          <!-- Mobile Language & Reset -->
+          <div class="flex items-center gap-2 md:hidden">
+            <button onclick="toggleLanguage()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700 flex items-center gap-1">
+              <i data-lucide="languages" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span id="lang-label-mobile">हिंदी</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3-Persona Role Switcher -->
+        <nav class="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 overflow-x-auto">
+          <button onclick="switchRole('citizen')" id="role-btn-citizen" class="role-tab flex-1 md:flex-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+            <i data-lucide="user-check" class="w-4 h-4"></i>
+            <span data-i18n="roleCitizen">Citizen Portal</span>
+          </button>
+          <button onclick="switchRole('supervisor')" id="role-btn-supervisor" class="role-tab flex-1 md:flex-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span data-i18n="roleSupervisor">BMC Command</span>
+          </button>
+          <button onclick="switchRole('driver')" id="role-btn-driver" class="role-tab flex-1 md:flex-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+            <i data-lucide="truck" class="w-4 h-4"></i>
+            <span data-i18n="roleDriver">Safai Mitra</span>
+          </button>
+        </nav>
+
+        <!-- Desktop Controls: Language Toggle & Demo Reset -->
+        <div class="hidden md:flex items-center gap-2.5">
+          <button onclick="toggleLanguage()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5">
+            <i data-lucide="languages" class="w-4 h-4 text-emerald-400"></i>
+            <span id="lang-label-desktop">हिंदी में देखें</span>
+          </button>
+          <button onclick="resetDemoData()" title="Reset Demo State" class="p-2 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-700 transition">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- =====================================================================
+         VIEW 1: CITIZEN PORTAL ("SWACHH NAGRIK")
+         ===================================================================== -->
+    <section id="view-citizen" class="space-y-6">
+      
+      <!-- Hero Banner & Live Civic Status -->
+      <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 rounded-2xl p-6 text-white shadow-lg border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-2 max-w-2xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+            <span data-i18n="citizenBadge">Swachh Nagrik Portal • Live Ward 54 Sync</span>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" data-i18n="citizenHeroTitle">
+            Keep Badanpur & Shakti Nagar Spotless.
+          </h1>
+          <p class="text-slate-300 text-sm sm:text-base" data-i18n="citizenHeroSub">
+            Report uncollected garbage in 10 seconds, verify cleanup with Before/After proof, classify household waste with AI, and earn Swachh Rewards.
+          </p>
+        </div>
+
+        <!-- Citizen Wallet & Active Van Telemetry -->
+        <div class="grid grid-cols-2 sm:grid-cols-2 gap-3 shrink-0">
+          <div class="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-4">
+            <div class="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
+              <i data-lucide="award" class="w-4 h-4"></i>
+              <span data-i18n="swachhPoints">Swachh Points</span>
+            </div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="citizen-points-display" class="text-3xl font-extrabold text-white">450</span>
+              <span class="text-xs text-emerald-300 font-medium">+50/report</span>
+            </div>
+            <p class="text-[11px] text-slate-300 mt-1">Rank #4 in Shakti Nagar</p>
+          </div>
+
+          <div class="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-4">
+            <div class="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+              <i data-lucide="truck" class="w-4 h-4"></i>
+              <span data-i18n="nearestVan">Nearest Van</span>
+            </div>
+            <div class="mt-1">
+              <span class="text-lg font-extrabold text-white block">MP-04-SW-102</span>
+              <span id="van-eta-badge" class="text-xs text-emerald-300 font-medium">Active • Shakti Nagar</span>
+            </div>
+            <p class="text-[11px] text-slate-300 mt-1">Driver: Rajesh Kushwaha</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-Navigation Tabs for Citizen Portal -->
+      <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <button onclick="switchCitizenTab('report')" id="ctab-report" class="ctab-btn px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+          <i data-lucide="camera" class="w-4 h-4"></i>
+          <span data-i18n="tabReport">Report & Track Garbage</span>
+        </button>
+        <button onclick="switchCitizenTab('ai')" id="ctab-ai" class="ctab-btn px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span data-i18n="tabAI">AI Waste Classifier</span>
+        </button>
+        <button onclick="switchCitizenTab('rewards')" id="ctab-rewards" class="ctab-btn px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+          <i data-lucide="gift" class="w-4 h-4"></i>
+          <span data-i18n="tabRewards">Rewards & Leaderboard</span>
+        </button>
+      </div>
+
+      <!-- CITIZEN TAB 1: ONE-TAP REPORTING & LIVE TICKET TRACKER -->
+      <div id="cpanel-report" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left: One-Tap Complaint Form -->
+        <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5 h-fit">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900" data-i18n="reportFormTitle">Report Garbage Hotspot</h2>
+              <p class="text-xs text-slate-500" data-i18n="reportFormSub">Geo-tagged instant alert to BMC Ward 54</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">+50 Pts</span>
+          </div>
+
+          <form id="complaint-form" onsubmit="submitCitizenReport(event)" class="space-y-4">
+            <!-- Preset Bhopal Location Selector -->
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" data-i18n="selectLocation">
+                1. Colony / Market Landmark
+              </label>
+              <select id="report-location" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none">
+                <option value="Badanpur Main Road (Near Hanuman Mandir)|23.2278|77.4342">Badanpur Main Road (Near Hanuman Mandir)</option>
+                <option value="Shakti Nagar Market Square|23.2325|77.4310">Shakti Nagar Market Square</option>
+                <option value="Sector B Residential Park Gate, Shakti Nagar|23.2341|77.4355">Sector B Residential Park Gate, Shakti Nagar</option>
+                <option value="Badanpur Nala Culvert Crossing|23.2262|77.4368">Badanpur Nala Culvert Crossing</option>
+                <option value="Saket Nagar Gate 2 Commercial Lane|23.2295|77.4285">Saket Nagar Gate 2 Commercial Lane</option>
+                <option value="Habibganj Naka Bus Stop Corner|23.2355|77.4290">Habibganj Naka Bus Stop Corner</option>
+              </select>
+              <div class="mt-1.5 flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                <span id="gps-preview-text">GPS Locked: 23.2278° N, 77.4342° E (Ward 54)</span>
+              </div>
+            </div>
+
+            <!-- Waste Category & Severity -->
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" data-i18n="wasteType">2. Waste Type</label>
+                <select id="report-type" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:outline-none">
+                  <option value="Mixed Municipal Pile">Mixed Garbage Pile</option>
+                  <option value="Overflowing Community Bin">Overflowing Bin</option>
+                  <option value="Market Vegetable Waste">Market Wet Waste</option>
+                  <option value="Construction Debris">C&D Debris / Malba</option>
+                  <option value="Drainage / Nala Blockage">Drain / Nala Waste</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" data-i18n="severity">3. Severity</label>
+                <select id="report-severity" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:outline-none">
+                  <option value="High">High (Blocking Road / Odor)</option>
+                  <option value="Medium">Medium (24h+ Uncollected)</option>
+                  <option value="Low">Low (Minor Litter)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Visual Evidence Selector / Camera Upload -->
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" data-i18n="photoEvidence">
+                4. Capture / Select Field Photo
+              </label>
+              <div class="grid grid-cols-3 gap-2 mb-2">
+                <button type="button" onclick="selectSamplePhoto('pile')" id="sample-btn-pile" class="sample-photo-btn border-2 border-emerald-500 bg-emerald-50/60 rounded-xl p-2 text-center transition">
+                  <div class="text-xl mb-0.5">🗑️</div>
+                  <div class="text-[11px] font-bold text-slate-800">Roadside Pile</div>
+                </button>
+                <button type="button" onclick="selectSamplePhoto('bin')" id="sample-btn-bin" class="sample-photo-btn border border-slate-200 hover:border-slate-300 rounded-xl p-2 text-center transition">
+                  <div class="text-xl mb-0.5">🚮</div>
+                  <div class="text-[11px] font-bold text-slate-800">Full Bin</div>
+                </button>
+                <button type="button" onclick="selectSamplePhoto('market')" id="sample-btn-market" class="sample-photo-btn border border-slate-200 hover:border-slate-300 rounded-xl p-2 text-center transition">
+                  <div class="text-xl mb-0.5">🥬</div>
+                  <div class="text-[11px] font-bold text-slate-800">Market Waste</div>
+                </button>
+              </div>
+
+              <label class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl border border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/30 cursor-pointer text-xs font-semibold text-slate-600 transition">
+                <i data-lucide="upload" class="w-4 h-4 text-emerald-600"></i>
+                <span id="custom-upload-label">Or upload your own camera photo</span>
+                <input type="file" accept="image/*" class="hidden" onchange="handleCustomReportPhoto(event)" />
+              </label>
+            </div>
+
+            <!-- Description -->
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5" data-i18n="notes">5. Landmark Note</label>
+              <input type="text" id="report-note" placeholder="e.g., Van skipped lane for 2 days near corner shop" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" />
+            </div>
+
+            <button type="submit" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+              <i data-lucide="send" class="w-4 h-4"></i>
+              <span data-i18n="submitReportBtn">Submit Geo-Tagged Report</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Right: Real-Time Citizen Ticket Lifecycle Tracker -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900" data-i18n="liveTrackerTitle">Live Colony Complaints & Proof</h2>
+              <p class="text-xs text-slate-500" data-i18n="liveTrackerSub">Track status from Reported → Assigned to Van → Cleaned with Photo Proof</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs font-semibold">
+              <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700" id="citizen-pending-count">0 Pending</span>
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700" id="citizen-resolved-count">0 Cleaned</span>
+            </div>
+          </div>
+
+          <div id="citizen-tickets-list" class="space-y-4 max-h-[760px] overflow-y-auto pr-1">
+            <!-- Dynamically populated ticket cards -->
+          </div>
+        </div>
+      </div>
+
+      <!-- CITIZEN TAB 2: AI WASTE SEGREGATION ASSISTANT ("KACHRA SAHI JAGAH") -->
+      <div id="cpanel-ai" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Kachra Sahi Jagah • Vision AI</span>
+              <h2 class="text-xl font-extrabold text-slate-900 mt-0.5">AI Waste Segregation Scanner</h2>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="scan-line" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <p class="text-sm text-slate-600">
+            Not sure which BMC bin to use? Tap a sample household item below or upload a photo to get instant segregation guidance and nearest Bhopal drop-off locations.
+          </p>
+
+          <!-- Preset Items for Instant Demo -->
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Tap an item to scan:</p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button onclick="runAIClassifier('wet')" class="p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition text-center group">
+                <div class="text-2xl mb-1 group-hover:scale-110 transition">🍌</div>
+                <div class="text-xs font-bold text-slate-800">Veg Peels & Tea</div>
+              </button>
+              <button onclick="runAIClassifier('dry')" class="p-3 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 transition text-center group">
+                <div class="text-2xl mb-1 group-hover:scale-110 transition">🧴</div>
+                <div class="text-xs font-bold text-slate-800">PET Bottle & Box</div>
+              </button>
+              <button onclick="runAIClassifier('ewaste')" class="p-3 rounded-xl border border-slate-200 hover:border-purple-500 hover:bg-purple-50/50 transition text-center group">
+                <div class="text-2xl mb-1 group-hover:scale-110 transition">🔋</div>
+                <div class="text-xs font-bold text-slate-800">Li-Ion Battery</div>
+              </button>
+              <button onclick="runAIClassifier('hazardous')" class="p-3 rounded-xl border border-slate-200 hover:border-rose-500 hover:bg-rose-50/50 transition text-center group">
+                <div class="text-2xl mb-1 group-hover:scale-110 transition">🩺</div>
+                <div class="text-xs font-bold text-slate-800">Expired Meds / Glass</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Custom File Upload for AI Scanner -->
+          <label class="flex flex-col items-center justify-center p-6 rounded-2xl border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/20 cursor-pointer transition">
+            <i data-lucide="camera" class="w-8 h-8 text-emerald-600 mb-2"></i>
+            <span class="text-sm font-bold text-slate-800">Upload / Snap Waste Item Photo</span>
+            <span class="text-xs text-slate-500 mt-0.5">Supports JPG, PNG • Instant Vision Analysis</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handleCustomAIScan(event)" />
+          </label>
+        </div>
+
+        <!-- AI Result Display Card -->
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col justify-between" id="ai-result-card">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- CITIZEN TAB 3: SWACHH REWARDS & COLONY LEADERBOARD -->
+      <div id="cpanel-rewards" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Redeemable Coupons -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-extrabold text-slate-900">Swachh Partner Rewards</h2>
+              <p class="text-xs text-slate-500">Redeem civic points at Shakti Nagar & Bhopal eco-partners</p>
+            </div>
+            <div class="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-extrabold text-sm">
+              Balance: <span id="rewards-tab-points">450</span> Pts
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="rewards-grid">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Neighborhood Cleanliness Leaderboard -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 h-fit">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">Bhopal Colony Cleanliness Index</h3>
+              <p class="text-xs text-slate-500">Updated weekly via verified van pickups</p>
+            </div>
+            <i data-lucide="trophy" class="w-5 h-5 text-amber-500"></i>
+          </div>
+
+          <div class="space-y-3" id="leaderboard-list">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- =====================================================================
+         VIEW 2: BMC COMMAND CENTER (SUPERVISOR DASHBOARD)
+         ===================================================================== -->
+    <section id="view-supervisor" class="hidden space-y-6">
+      
+      <!-- Top KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Unresolved Red-Zones</span>
+            <span class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpi-unresolved" class="text-3xl font-extrabold text-slate-900">0</span>
+            <span class="text-xs font-semibold text-rose-600">Badanpur / Shakti Ngr</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">SLA Target: &lt; 4 hrs resolution</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Avg Resolution Time</span>
+            <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <i data-lucide="clock" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpi-resolution-time" class="text-3xl font-extrabold text-slate-900">2.4 hrs</span>
+            <span class="text-xs font-semibold text-emerald-600">↓ 34% vs last wk</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Ward 54 Tipper Fleet Active</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Ward Cleanliness Score</span>
+            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="shield-check" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpi-clean-score" class="text-3xl font-extrabold text-slate-900">84%</span>
+            <span class="text-xs font-semibold text-emerald-600">+6% Swachh Survekshan</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Photo-verified closures</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Waste Diverted Today</span>
+            <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <i data-lucide="recycle" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="kpi-waste-diverted" class="text-3xl font-extrabold text-slate-900">1,420 kg</span>
+            <span class="text-xs font-semibold text-blue-600">68% Segregated</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Sent to Adampur Ch छावनी MRF</p>
+        </div>
+      </div>
+
+      <!-- Main GIS Map & Route Optimization Panel -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left 8 Cols: Interactive Leaflet Map -->
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <i data-lucide="map" class="w-4 h-4 text-emerald-600"></i>
+                <span>Live Hotspot & Fleet GIS — Badanpur & Shakti Nagar</span>
+              </h2>
+              <p class="text-xs text-slate-500">Click any pin for details • Toggle heatmap or dispatch optimized van route</p>
+            </div>
+
+            <!-- Map Filters -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button onclick="setMapFilter('All')" id="mfilter-All" class="mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white">All</button>
+              <button onclick="setMapFilter('Pending')" id="mfilter-Pending" class="mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Pending</button>
+              <button onclick="setMapFilter('Assigned')" id="mfilter-Assigned" class="mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">In-Progress</button>
+              <button onclick="setMapFilter('Resolved')" id="mfilter-Resolved" class="mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Resolved</button>
+              <button onclick="toggleHeatmap()" id="btn-heatmap" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                <i data-lucide="flame" class="w-3.5 h-3.5"></i>
+                <span>Heatmap: ON</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Leaflet Map Container -->
+          <div id="bmc-map" class="w-full h-[430px] rounded-xl border border-slate-200"></div>
+
+          <!-- Legend -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span> Pending Hotspot</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span> Assigned to Van</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Cleaned / Verified</span>
+              <span class="flex items-center gap-1.5"><span class="w-4 h-1 bg-blue-600 inline-block rounded"></span> Optimized Van Path</span>
+            </div>
+            <span class="font-mono text-[11px] text-slate-400">23.2313° N, 77.4326° E</span>
+          </div>
+        </div>
+
+        <!-- Right 4 Cols: Smart Route Optimization Engine -->
+        <div class="lg:col-span-4 bg-slate-900 text-white rounded-2xl shadow-lg p-5 flex flex-col justify-between space-y-5">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">AI Dispatch Engine</span>
+                <h3 class="text-lg font-extrabold text-white">Smart Route Optimizer</h3>
+              </div>
+              <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <i data-lucide="route" class="w-5 h-5"></i>
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Solves nearest-neighbor TSP across active red-zone hotspots in <strong class="text-white">Badanpur</strong> and <strong class="text-white">Shakti Nagar</strong> to eliminate irregular colony pickups and cut diesel usage.
+            </p>
+
+            <!-- Vehicle Telemetry Box -->
+            <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3.5 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-400">Assigned Tipper Van</span>
+                <span class="font-bold text-emerald-400">MP-04-SW-102 (Online)</span>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-400">Safai Mitra Pilot</span>
+                <span class="font-semibold text-white">Rajesh Kushwaha</span>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-400">Active Queue</span>
+                <span id="opt-queue-count" class="font-bold text-amber-400">0 Hotspots</span>
+              </div>
+            </div>
+
+            <!-- Optimization Savings Metrics (Shown after optimization) -->
+            <div id="optimization-metrics" class="hidden bg-emerald-950/70 border border-emerald-500/40 rounded-xl p-3.5 space-y-2">
+              <div class="flex items-center gap-1.5 text-emerald-400 text-xs font-bold">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span>Route Dispatched to Safai Mitra App!</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <div class="bg-slate-900/80 rounded-lg p-2">
+                  <div class="text-[10px] text-slate-400 uppercase">Distance Saved</div>
+                  <div id="opt-dist-saved" class="text-sm font-extrabold text-white">3.8 km (-24%)</div>
+                </div>
+                <div class="bg-slate-900/80 rounded-lg p-2">
+                  <div class="text-[10px] text-slate-400 uppercase">Fuel & Time</div>
+                  <div id="opt-time-saved" class="text-sm font-extrabold text-amber-400">22 mins • 1.1L</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 pt-2">
+            <button onclick="optimizeAndDispatchRoute()" class="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+              <span>Optimize & Dispatch Route</span>
+            </button>
+            <button onclick="simulateVanMovement()" id="btn-simulate-van" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition flex items-center justify-center gap-2">
+              <i data-lucide="navigation" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>Simulate Live Van GPS Movement</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Ticket Management Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">Ward 54 Sanitation Complaint Registry</h3>
+            <p class="text-xs text-slate-500">Assign individual tickets to Tipper Van MP-04-SW-102 or inspect field photos</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-4">Ticket ID</th>
+                <th class="py-3 px-4">Location (Badanpur / Shakti Nagar)</th>
+                <th class="py-3 px-4">Waste Type</th>
+                <th class="py-3 px-4">Severity</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="supervisor-table-body" class="divide-y divide-slate-100 text-sm">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- =====================================================================
+         VIEW 3: SAFAI MITRA APP (SANITATION WORKER / VAN DRIVER)
+         ===================================================================== -->
+    <section id="view-driver" class="hidden max-w-2xl mx-auto space-y-5">
+      
+      <!-- High-Contrast Driver Header Card -->
+      <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-lg border border-slate-800">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-extrabold">
+              <i data-lucide="truck" class="w-7 h-7"></i>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-400">सफाई मित्र ड्यूटी ऐप • Safai Mitra</span>
+              <h1 class="text-xl font-extrabold">Van MP-04-SW-102</h1>
+              <p class="text-xs text-slate-300">Zone: Badanpur & Shakti Nagar (Ward 54)</p>
+            </div>
+          </div>
+
+          <button onclick="speakHindiRoutePrompt()" class="px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md">
+            <i data-lucide="volume-2" class="w-4 h-4"></i>
+            <span>हिंदी निर्देश</span>
+          </button>
+        </div>
+
+        <!-- Hindi Voice Banner -->
+        <div id="hindi-voice-banner" class="mt-4 bg-slate-800/90 border border-slate-700 rounded-xl p-3 text-xs text-emerald-300 flex items-start gap-2">
+          <i data-lucide="info" class="w-4 h-4 shrink-0 mt-0.5 text-amber-400"></i>
+          <span id="hindi-instruction-text">
+            नमस्ते राजेश जी! आज के रूट में बदनपुर और शक्ति नगर के सक्रिय कचरा पॉइंट्स नीचे दिए गए हैं। सफाई के बाद 'Cleaned' बटन दबाकर फोटो अपलोड करें।
+          </span>
+        </div>
+      </div>
+
+      <!-- Driver Progress Summary -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="bg-white p-4 rounded-2xl border-2 border-slate-200 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-slate-500 uppercase">Stops Remaining</div>
+            <div id="driver-pending-stops" class="text-2xl font-extrabold text-slate-900 mt-0.5">0</div>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+            <i data-lucide="map-pin" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border-2 border-slate-200 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-slate-500 uppercase">Cleaned Today</div>
+            <div id="driver-completed-stops" class="text-2xl font-extrabold text-emerald-600 mt-0.5">0</div>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+            <i data-lucide="check-circle" class="w-5 h-5"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- Turn-by-Turn Stop Cards -->
+      <div class="space-y-4" id="driver-stops-list">
+        <!-- Populated by JS -->
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Modal for Safai Mitra "Mark Cleaned + After Photo Proof" -->
+  <div id="cleanup-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <span class="text-xs font-bold uppercase text-emerald-600">Photo Verification Required</span>
+          <h3 class="text-lg font-extrabold text-slate-900">Confirm Spot Cleaned</h3>
+        </div>
+        <button onclick="closeCleanupModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <p class="text-xs text-slate-600">
+          Location: <strong id="modal-stop-location" class="text-slate-900">Badanpur Main Road</strong>
+        </p>
+
+        <!-- Preview of Generated Clean "After" Proof -->
+        <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+          <img id="modal-after-preview" src="" alt="After Cleanup Proof" class="w-full h-44 object-cover" />
+          <div class="px-3 py-2 bg-emerald-50 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+            <span>✓ Geo-Stamped After-Cleanup Proof</span>
+            <span id="modal-timestamp">Just now</span>
+          </div>
+        </div>
+
+        <label class="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-300 hover:border-emerald-500 cursor-pointer text-xs font-bold text-slate-700">
+          <i data-lucide="camera" class="w-4 h-4 text-emerald-600"></i>
+          <span>Capture Real Camera Photo (Optional)</span>
+          <input type="file" accept="image/*" class="hidden" onchange="handleDriverAfterUpload(event)" />
+        </label>
+      </div>
+
+      <div class="flex gap-3 pt-1">
+        <button onclick="closeCleanupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50">
+          Cancel
+        </button>
+        <button onclick="confirmSpotCleaned()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5">
+          <i data-lucide="check-check" class="w-4 h-4"></i>
+          <span>Verify & Close Ticket</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 mt-12 py-5">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-slate-800">Project Swachh</span>
+        <span>•</span>
+        <span>Bhopal Municipal Civic-Tech Initiative (Badanpur & Shakti Nagar)</span>
+      </div>
+      <div>
+        <span>Swachh Survekshan • Real-Time Citizen-BMC Loop</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       APPLICATION JAVASCRIPT & STATE ENGINE
+       ===================================================================== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // 1. SVG DATA-URI VISUAL GENERATOR (Zero external broken image dependencies)
+    // -----------------------------------------------------------------------
+    function createSceneDataURI(type, label) {
+      let svg = '';
+      if (type === 'pile' || type === 'market' || type === 'bin') {
+        const bg = type === 'market' ? '#FEF3C7' : (type === 'bin' ? '#FEE2E2' : '#F1F5F9');
+        const accent = type === 'market' ? '#D97706' : (type === 'bin' ? '#DC2626' : '#475569');
+        svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220" viewBox="0 0 400 220">
+          <rect width="400" height="220" fill="${bg}"/>
+          <rect y="155" width="400" height="65" fill="#CBD5E1"/>
+          <path d="M90 165 Q140 95 200 120 Q260 90 310 165 Z" fill="${accent}" opacity="0.85"/>
+          <circle cx="155" cy="145" r="14" fill="#1E293B" opacity="0.7"/>
+          <circle cx="220" cy="138" r="18" fill="#059669" opacity="0.75"/>
+          <rect x="180" y="110" width="26" height="16" rx="3" fill="#F59E0B" transform="rotate(-15 180 110)"/>
+          <rect x="14" y="14" width="125" height="26" rx="6" fill="#0F172A" opacity="0.8"/>
+          <text x="24" y="31" fill="#F87171" font-family="sans-serif" font-size="11" font-weight="bold">BEFORE • REPORTED</text>
+          <text x="14" y="202" fill="#334155" font-family="sans-serif" font-size="11" font-weight="bold">${label}</text>
+        </svg>`;
+      } else {
+        // Clean / After visual
+        svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220" viewBox="0 0 400 220">
+          <rect width="400" height="220" fill="#ECFDF5"/>
+          <rect y="155" width="400" height="65" fill="#94A3B8"/>
+          <line x1="20" y1="187" x2="380" y2="187" stroke="#F8FAFC" stroke-width="4" stroke-dasharray="18 14"/>
+          <rect x="295" y="105" width="42" height="52" rx="6" fill="#10B981"/>
+          <rect x="291" y="99" width="50" height="8" rx="3" fill="#047857"/>
+          <circle cx="70" cy="60" r="24" fill="#FBBF24" opacity="0.8"/>
+          <rect x="14" y="14" width="132" height="26" rx="6" fill="#065F46"/>
+          <text x="24" y="31" fill="#6EE7B7" font-family="sans-serif" font-size="11" font-weight="bold">AFTER • SPOT CLEANED</text>
+          <text x="14" y="202" fill="#0F172A" font-family="sans-serif" font-size="11" font-weight="bold">Verified Clean • ${label}</text>
+        </svg>`;
+      }
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. TRANSLATIONS (ENGLISH & HINDI)
+    // -----------------------------------------------------------------------
+    const I18N = {
+      en: {
+        appName: 'Project Swachh',
+        tagline: 'Badanpur & Shakti Nagar Smart Sanitation Grid',
+        roleCitizen: 'Citizen Portal',
+        roleSupervisor: 'BMC Command',
+        roleDriver: 'Safai Mitra',
+        citizenBadge: 'Swachh Nagrik Portal • Live Ward 54 Sync',
+        citizenHeroTitle: 'Keep Badanpur & Shakti Nagar Spotless.',
+        citizenHeroSub: 'Report uncollected garbage in 10 seconds, verify cleanup with Before/After proof, classify household waste with AI, and earn Swachh Rewards.',
+        swachhPoints: 'Swachh Points',
+        nearestVan: 'Nearest Van',
+        tabReport: 'Report & Track Garbage',
+        tabAI: 'AI Waste Classifier',
+        tabRewards: 'Rewards & Leaderboard',
+        reportFormTitle: 'Report Garbage Hotspot',
+        reportFormSub: 'Geo-tagged instant alert to BMC Ward 54',
+        selectLocation: '1. Colony / Market Landmark',
+        wasteType: '2. Waste Type',
+        severity: '3. Severity',
+        photoEvidence: '4. Capture / Select Field Photo',
+        notes: '5. Landmark Note',
+        submitReportBtn: 'Submit Geo-Tagged Report',
+        liveTrackerTitle: 'Live Colony Complaints & Proof',
+        liveTrackerSub: 'Track status from Reported → Assigned to Van → Cleaned with Photo Proof'
+      },
+      hi: {
+        appName: 'प्रोजेक्ट स्वच्छ',
+        tagline: 'बदनपुर और शक्ति नगर स्मार्ट स्वच्छता नेटवर्क (भोपाल)',
+        roleCitizen: 'नागरिक पोर्टल',
+        roleSupervisor: 'नगर निगम कंट्रोल',
+        roleDriver: 'सफाई मित्र ऐप',
+        citizenBadge: 'स्वच्छ नागरिक पोर्टल • वार्ड 54 लाइव',
+        citizenHeroTitle: 'बदनपुर और शक्ति नगर को स्वच्छ बनाए रखें।',
+        citizenHeroSub: '10 सेकंड में कचरे की शिकायत दर्ज करें, सफाई के बाद की फोटो देखें, AI से कचरा अलग करें और स्वच्छ रिवॉर्ड पॉइंट्स जीतें।',
+        swachhPoints: 'स्वच्छ पॉइंट्स',
+        nearestVan: 'नज़दीकी कचरा वाहन',
+        tabReport: 'शिकायत दर्ज करें और ट्रैक करें',
+        tabAI: 'AI कचरा पहचान (गीला/सूखा)',
+        tabRewards: 'रिवॉर्ड्स और लीडरबोर्ड',
+        reportFormTitle: 'कचरा हॉटस्पॉट की रिपोर्ट करें',
+        reportFormSub: 'भोपाल नगर निगम वार्ड 54 को तत्काल सूचना',
+        selectLocation: '1. कॉलोनी / बाज़ार का स्थान चुनें',
+        wasteType: '2. कचरे का प्रकार',
+        severity: '3. गंभीरता स्तर',
+        photoEvidence: '4. कचरे की फोटो चुनें / अपलोड करें',
+        notes: '5. स्थान का विवरण',
+        submitReportBtn: 'रिपोर्ट सबमिट करें (+50 पॉइंट्स)',
+        liveTrackerTitle: 'लाइव कॉलोनी शिकायतें और सफाई प्रमाण',
+        liveTrackerSub: 'रिपोर्टेड → वाहन को सौंपा गया → सफाई पूर्ण (फोटो प्रमाण सहित)'
+      }
+    };
+
+    // -----------------------------------------------------------------------
+    // 3. PRE-SEEDED REALISTIC BHOPAL DATA (BADANPUR & SHAKTI NAGAR)
+    // -----------------------------------------------------------------------
+    const INITIAL_STATE = {
+      lang: 'en',
+      currentRole: 'citizen',
+      citizenTab: 'report',
+      citizenPoints: 450,
+      routeOptimized: false,
+      optimizedOrder: [],
+      tickets: [
+        {
+          id: 'SW-5401',
+          location: 'Badanpur Main Road (Near Hanuman Mandir)',
+          lat: 23.2278,
+          lng: 77.4342,
+          type: 'Mixed Municipal Pile',
+          severity: 'High',
+          status: 'Pending',
+          reportedAt: '35 mins ago',
+          note: 'Irregular pickup for 3 days; pile blocking roadside lane.',
+          beforeImg: createSceneDataURI('pile', 'Badanpur Main Rd'),
+          afterImg: null,
+          assignedVan: null
+        },
+        {
+          id: 'SW-5402',
+          location: 'Shakti Nagar Market Square',
+          lat: 23.2325,
+          lng: 77.4310,
+          type: 'Market Vegetable Waste',
+          severity: 'High',
+          status: 'Assigned',
+          reportedAt: '1 hr ago',
+          note: 'Organic market waste overflowing behind vegetable stalls.',
+          beforeImg: createSceneDataURI('market', 'Shakti Nagar Mkt'),
+          afterImg: null,
+          assignedVan: 'MP-04-SW-102'
+        },
+        {
+          id: 'SW-5403',
+          location: 'Badanpur Nala Culvert Crossing',
+          lat: 23.2262,
+          lng: 77.4368,
+          type: 'Drainage / Nala Blockage',
+          severity: 'High',
+          status: 'Pending',
+          reportedAt: '2 hrs ago',
+          note: 'Plastic bags dumped near culvert edge.',
+          beforeImg: createSceneDataURI('pile', 'Badanpur Culvert'),
+          afterImg: null,
+          assignedVan: null
+        },
+        {
+          id: 'SW-5404',
+          location: 'Sector B Residential Park Gate, Shakti Nagar',
+          lat: 23.2341,
+          lng: 77.4355,
+          type: 'Overflowing Community Bin',
+          severity: 'Medium',
+          status: 'Assigned',
+          reportedAt: '3 hrs ago',
+          note: 'Green & blue twin bins full since morning shift.',
+          beforeImg: createSceneDataURI('bin', 'Sector B Park'),
+          afterImg: null,
+          assignedVan: 'MP-04-SW-102'
+        },
+        {
+          id: 'SW-5405',
+          location: 'Saket Nagar Gate 2 Commercial Lane',
+          lat: 23.2295,
+          lng: 77.4285,
+          type: 'Mixed Municipal Pile',
+          severity: 'Medium',
+          status: 'Pending',
+          reportedAt: '4 hrs ago',
+          note: 'Shopkeepers left cardboard & food packets near transformer.',
+          beforeImg: createSceneDataURI('pile', 'Saket Nagar Gate 2'),
+          afterImg: null,
+          assignedVan: null
+        },
+        {
+          id: 'SW-5406',
+          location: 'Habibganj Naka Bus Stop Corner',
+          lat: 23.2355,
+          lng: 77.4290,
+          type: 'Overflowing Community Bin',
+          severity: 'Low',
+          status: 'Resolved',
+          reportedAt: '5 hrs ago',
+          note: 'Cleared by morning tipper squad.',
+          beforeImg: createSceneDataURI('bin', 'Habibganj Naka'),
+          afterImg: createSceneDataURI('clean', 'Habibganj Naka'),
+          assignedVan: 'MP-04-SW-102'
+        },
+        {
+          id: 'SW-5407',
+          location: 'Shakti Nagar Sector C Post Office Lane',
+          lat: 23.2312,
+          lng: 77.4348,
+          type: 'Market Vegetable Waste',
+          severity: 'Medium',
+          status: 'Resolved',
+          reportedAt: '6 hrs ago',
+          note: 'Garden clippings & wet waste collected.',
+          beforeImg: createSceneDataURI('market', 'Sector C Lane'),
+          afterImg: createSceneDataURI('clean', 'Sector C Lane'),
+          assignedVan: 'MP-04-SW-102'
+        },
+        {
+          id: 'SW-5408',
+          location: 'Badanpur Primary School Boundary',
+          lat: 23.2286,
+          lng: 77.4321,
+          type: 'Mixed Municipal Pile',
+          severity: 'High',
+          status: 'Resolved',
+          reportedAt: 'Yesterday',
+          note: 'School zone sanitized & lime-powder sprayed.',
+          beforeImg: createSceneDataURI('pile', 'Badanpur School'),
+          afterImg: createSceneDataURI('clean', 'Badanpur School'),
+          assignedVan: 'MP-04-SW-102'
+        }
+      ],
+      redeemedCoupons: []
+    };
+
+    let state = loadState();
+    let selectedSamplePhotoType = 'pile';
+    let customUploadedBeforeDataURI = null;
+    let activeCleanupTicketId = null;
+    let customUploadedAfterDataURI = null;
+
+    // Map variables
+    let map = null;
+    let markersLayer = null;
+    let heatmapLayer = null;
+    let routePolyline = null;
+    let vanMarker = null;
+    let mapFilter = 'All';
+    let showHeatmap = true;
+    let vanAnimInterval = null;
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem('project_swachh_bhopal_v1');
+        if (saved) return JSON.parse(saved);
+      } catch (e) {
+        console.warn('LocalStorage unavailable, using memory state');
+      }
+      return JSON.parse(JSON.stringify(INITIAL_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem('project_swachh_bhopal_v1', JSON.stringify(state));
+      } catch (e) {
+        console.warn('Could not persist to localStorage');
+      }
+    }
+
+    function resetDemoData() {
+      localStorage.removeItem('project_swachh_bhopal_v1');
+      state = JSON.parse(JSON.stringify(INITIAL_STATE));
+      if (vanAnimInterval) clearInterval(vanAnimInterval);
+      renderAll();
+      showToast('Demo state reset to fresh Bhopal Ward 54 data.', 'info');
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. TOAST NOTIFICATIONS (REPLACES alert())
+    // -----------------------------------------------------------------------
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-slate-900 border-emerald-500 text-white',
+        amber: 'bg-slate-900 border-amber-400 text-white',
+        info: 'bg-slate-900 border-blue-400 text-white'
+      };
+      const iconName = type === 'success' ? 'check-circle-2' : (type === 'amber' ? 'truck' : 'info');
+      const iconColor = type === 'success' ? 'text-emerald-400' : (type === 'amber' ? 'text-amber-400' : 'text-blue-400');
+
+      toast.className = `pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border-l-4 shadow-xl transition-all duration-300 ${colors[type] || colors.success}`;
+      toast.innerHTML = `
+        <i data-lucide="${iconName}" class="w-5 h-5 shrink-0 mt-0.5 ${iconColor}"></i>
+        <div class="text-xs font-medium leading-relaxed">${message}</div>
+      `;
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3800);
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. NAVIGATION, ROLE SWITCHING & LANGUAGE TOGGLE
+    // -----------------------------------------------------------------------
+    function switchRole(role) {
+      state.currentRole = role;
+      saveState();
+
+      // Update active role button styles
+      ['citizen', 'supervisor', 'driver'].forEach(r => {
+        const btn = document.getElementById(`role-btn-${r}`);
+        if (r === role) {
+          btn.className = 'role-tab flex-1 md:flex-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-emerald-500 text-slate-950 shadow-sm transition-all whitespace-nowrap';
+        } else {
+          btn.className = 'role-tab flex-1 md:flex-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 hover:text-white hover:bg-slate-700/60 transition-all whitespace-nowrap';
+        }
+      });
+
+      // Toggle section visibility
+      document.getElementById('view-citizen').classList.toggle('hidden', role !== 'citizen');
+      document.getElementById('view-supervisor').classList.toggle('hidden', role !== 'supervisor');
+      document.getElementById('view-driver').classList.toggle('hidden', role !== 'driver');
+
+      if (role === 'supervisor') {
+        setTimeout(() => {
+          initOrRefreshMap();
+        }, 80);
+      }
+      renderAll();
+    }
+
+    function switchCitizenTab(tab) {
+      state.citizenTab = tab;
+      saveState();
+
+      ['report', 'ai', 'rewards'].forEach(t => {
+        const btn = document.getElementById(`ctab-${t}`);
+        const panel = document.getElementById(`cpanel-${t}`);
+        if (t === tab) {
+          btn.className = 'ctab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white shadow-sm flex items-center gap-2 transition';
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = 'ctab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 flex items-center gap-2 transition';
+          panel.classList.add('hidden');
+        }
+      });
+    }
+
+    function toggleLanguage() {
+      state.lang = state.lang === 'en' ? 'hi' : 'en';
+      saveState();
+      applyLanguage();
+    }
+
+    function applyLanguage() {
+      const dict = I18N[state.lang];
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.getElementById('lang-label-desktop').textContent = state.lang === 'en' ? 'हिंदी में देखें' : 'Switch to English';
+      document.getElementById('lang-label-mobile').textContent = state.lang === 'en' ? 'हिंदी' : 'EN';
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. CITIZEN PORTAL: REPORTING, TRACKER, AI CLASSIFIER, REWARDS
+    // -----------------------------------------------------------------------
+    document.getElementById('report-location').addEventListener('change', function() {
+      const parts = this.value.split('|');
+      document.getElementById('gps-preview-text').textContent = `GPS Locked: ${parts[1]}° N, ${parts[2]}° E (Ward 54)`;
+    });
+
+    function selectSamplePhoto(type) {
+      selectedSamplePhotoType = type;
+      customUploadedBeforeDataURI = null;
+      document.getElementById('custom-upload-label').textContent = 'Or upload your own camera photo';
+
+      ['pile', 'bin', 'market'].forEach(t => {
+        const btn = document.getElementById(`sample-btn-${t}`);
+        if (t === type) {
+          btn.className = 'sample-photo-btn border-2 border-emerald-500 bg-emerald-50/60 rounded-xl p-2 text-center transition';
+        } else {
+          btn.className = 'sample-photo-btn border border-slate-200 hover:border-slate-300 rounded-xl p-2 text-center transition';
+        }
+      });
+    }
+
+    function handleCustomReportPhoto(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        customUploadedBeforeDataURI = e.target.result;
+        document.getElementById('custom-upload-label').textContent = `Attached: ${file.name.slice(0, 22)}`;
+        showToast('Field photo attached to report!', 'info');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function submitCitizenReport(e) {
+      e.preventDefault();
+      const locParts = document.getElementById('report-location').value.split('|');
+      const locationName = locParts[0];
+      const lat = parseFloat(locParts[1]) + (Math.random() - 0.5) * 0.0012;
+      const lng = parseFloat(locParts[2]) + (Math.random() - 0.5) * 0.0012;
+      const type = document.getElementById('report-type').value;
+      const severity = document.getElementById('report-severity').value;
+      const note = document.getElementById('report-note').value.trim();
+
+      const newId = 'SW-' + (5400 + state.tickets.length + 1);
+      const beforeImg = customUploadedBeforeDataURI || createSceneDataURI(selectedSamplePhotoType, locationName.split('(')[0].trim());
+
+      const newTicket = {
+        id: newId,
+        location: locationName,
+        lat,
+        lng,
+        type,
+        severity,
+        status: 'Pending',
+        reportedAt: 'Just now',
+        note,
+        beforeImg,
+        afterImg: null,
+        assignedVan: null
+      };
+
+      state.tickets.unshift(newTicket);
+      state.citizenPoints += 50;
+      state.routeOptimized = false;
+      saveState();
+
+      document.getElementById('report-note').value = '';
+      customUploadedBeforeDataURI = null;
+      document.getElementById('custom-upload-label').textContent = 'Or upload your own camera photo';
+
+      renderAll();
+      showToast(`Ticket ${newId} logged for ${locationName.split('(')[0]}! +50 Swachh Points awarded.`, 'success');
+    }
+
+    function renderCitizenTickets() {
+      const container = document.getElementById('citizen-tickets-list');
+      const pendingCount = state.tickets.filter(t => t.status !== 'Resolved').length;
+      const resolvedCount = state.tickets.filter(t => t.status === 'Resolved').length;
+
+      document.getElementById('citizen-pending-count').textContent = `${pendingCount} Active`;
+      document.getElementById('citizen-resolved-count').textContent = `${resolvedCount} Cleaned`;
+
+      container.innerHTML = state.tickets.map(ticket => {
+        const statusBadge = {
+          'Pending': '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700">1. Reported (Pending)</span>',
+          'Assigned': '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">2. Assigned to Van MP-04-SW-102</span>',
+          'Resolved': '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">3. Cleaned & Verified</span>'
+        }[ticket.status];
+
+        const step1 = 'bg-emerald-500';
+        const step2 = (ticket.status === 'Assigned' || ticket.status === 'Resolved') ? 'bg-emerald-500' : 'bg-slate-200';
+        const step3 = ticket.status === 'Resolved' ? 'bg-emerald-500' : 'bg-slate-200';
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3.5 transition hover:border-slate-300">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-bold text-slate-500">${ticket.id}</span>
+                  <span class="text-xs text-slate-400">• ${ticket.reportedAt}</span>
+                </div>
+                <h3 class="text-base font-extrabold text-slate-900 mt-0.5">${ticket.location}</h3>
+                <p class="text-xs text-slate-600 mt-0.5">${ticket.type} • <span class="font-semibold">${ticket.note}</span></p>
+              </div>
+              ${statusBadge}
+            </div>
+
+            <!-- 3-Step Lifecycle Progress Bar -->
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+              <div>
+                <div class="h-1.5 rounded-full ${step1}"></div>
+                <div class="text-[10px] font-bold text-slate-600 mt-1">Reported</div>
+              </div>
+              <div>
+                <div class="h-1.5 rounded-full ${step2}"></div>
+                <div class="text-[10px] font-bold text-slate-600 mt-1">Van En Route</div>
+              </div>
+              <div>
+                <div class="h-1.5 rounded-full ${step3}"></div>
+                <div class="text-[10px] font-bold text-slate-600 mt-1">Cleaned Proof</div>
+              </div>
+            </div>
+
+            <!-- Before / After Visual Proof Grid -->
+            <div class="grid ${ticket.afterImg ? 'grid-cols-2' : 'grid-cols-1'} gap-3 pt-1">
+              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                <img src="${ticket.beforeImg}" alt="Before" class="w-full h-32 object-cover" />
+                <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold">BEFORE</span>
+              </div>
+              ${ticket.afterImg ? `
+                <div class="relative rounded-xl overflow-hidden border-2 border-emerald-500 bg-emerald-50">
+                  <img src="${ticket.afterImg}" alt="After" class="w-full h-32 object-cover" />
+                  <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">AFTER PROOF ✓</span>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. AI WASTE SEGREGATION ASSISTANT ("KACHRA SAHI JAGAH")
+    // -----------------------------------------------------------------------
+    const AI_WASTE_DB = {
+      wet: {
+        item: 'Organic Kitchen & Vegetable Waste',
+        confidence: '98.4%',
+        binName: 'GREEN BIN (गीला कचरा)',
+        badgeColor: 'bg-emerald-600 text-white',
+        borderColor: 'border-emerald-500',
+        bgTint: 'bg-emerald-50/60',
+        tips: [
+          'Drain excess liquid before placing in the Green BMC bin.',
+          'Do NOT wrap wet kitchen scraps in single-use plastic bags.',
+          'Hand over daily to the morning tipper van wet-waste compartment.'
+        ],
+        dropoff: 'Shakti Nagar Sector-B Community Compost Pit (350m away)'
+      },
+      dry: {
+        item: 'Recyclable Plastic (PET) & Cardboard',
+        confidence: '96.9%',
+        binName: 'BLUE BIN (सूखा कचरा)',
+        badgeColor: 'bg-blue-600 text-white',
+        borderColor: 'border-blue-500',
+        bgTint: 'bg-blue-50/60',
+        tips: [
+          'Rinse milk pouches and PET bottles and crush them to save volume.',
+          'Keep paper and cardboard dry so MRF sorting centers can recycle them.',
+          'Earn +25 Swachh Points per 2kg dry waste drop-off.'
+        ],
+        dropoff: 'BMC Material Recovery Kiosk, Saket Nagar Gate 2'
+      },
+      ewaste: {
+        item: 'Lithium-Ion Battery / Electronic Scrap',
+        confidence: '95.2%',
+        binName: 'PURPLE E-WASTE BIN (ई-कचरा)',
+        badgeColor: 'bg-purple-600 text-white',
+        borderColor: 'border-purple-500',
+        bgTint: 'bg-purple-50/60',
+        tips: [
+          'Never mix batteries with regular garbage—risk of landfill fires.',
+          'Tape battery terminals before depositing at authorized drop-boxes.',
+          'Eligible for instant Swachh Recycler bonus.'
+        ],
+        dropoff: 'MPPCB Authorized E-Waste Drop Box, MP Nagar Zone-II'
+      },
+      hazardous: {
+        item: 'Domestic Hazardous / Expired Medicine / Sharp Glass',
+        confidence: '97.1%',
+        binName: 'RED / BLACK BIN (हानिकारक कचरा)',
+        badgeColor: 'bg-rose-600 text-white',
+        borderColor: 'border-rose-500',
+        bgTint: 'bg-rose-50/60',
+        tips: [
+          'Wrap broken glass or blades securely in thick newspaper.',
+          'Keep expired syrups, needles, and paint cans separate from household waste.',
+          'Hand over directly to the hazardous slot on the BMC collection vehicle.'
+        ],
+        dropoff: 'Ward 54 Sanitary Depot Hazard Counter, Shakti Nagar'
+      }
+    };
+
+    function runAIClassifier(categoryKey, customImgSrc = null) {
+      const data = AI_WASTE_DB[categoryKey];
+      const card = document.getElementById('ai-result-card');
+
+      card.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <span class="px-3 py-1 rounded-full text-xs font-extrabold ${data.badgeColor}">${data.binName}</span>
+            <span class="text-xs font-bold text-slate-500">AI Confidence: <strong class="text-slate-900">${data.confidence}</strong></span>
+          </div>
+
+          ${customImgSrc ? `
+            <div class="relative h-36 rounded-xl overflow-hidden border border-slate-200">
+              <img src="${customImgSrc}" class="w-full h-full object-cover" />
+              <div class="scan-line absolute left-0 right-0 h-0.5 bg-emerald-400 shadow-[0_0_8px_#10B981]"></div>
+            </div>
+          ` : ''}
+
+          <div>
+            <div class="text-xs uppercase font-bold text-slate-400">Detected Material</div>
+            <h3 class="text-lg font-extrabold text-slate-900">${data.item}</h3>
+          </div>
+
+          <div class="p-4 rounded-xl border ${data.borderColor} ${data.bgTint} space-y-2">
+            <div class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Responsible Disposal Protocol:</div>
+            <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+              ${data.tips.map(tip => `<li>${tip}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5 text-slate-700 font-semibold">
+            <i data-lucide="map-pin" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+            <span>${data.dropoff}</span>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function handleCustomAIScan(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const categories = ['wet', 'dry', 'ewaste', 'hazardous'];
+        const pick = categories[Math.floor(Math.random() * categories.length)];
+        runAIClassifier(pick, e.target.result);
+        showToast('Image scanned by Kachra Sahi Jagah Vision AI!', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. SWACHH REWARDS & COLONY LEADERBOARD
+    // -----------------------------------------------------------------------
+    const REWARD_PARTNERS = [
+      { id: 'R1', title: '5kg Organic City Compost Bag', partner: 'BMC Adampur Compost Plant', cost: 150, icon: '🌱' },
+      { id: 'R2', title: 'Heavy-Duty Jute & Cloth Bag Set', partner: 'Shakti Nagar Vyapari Sangh', cost: 200, icon: '🛍️' },
+      { id: 'R3', title: '₹100 Grocery & Dairy Voucher', partner: 'Sanchi Parlour, Shakti Nagar', cost: 300, icon: '🥛' },
+      { id: 'R4', title: 'Home Twin-Bin Segregation Kit', partner: 'Swachh Bhopal Initiative', cost: 400, icon: '♻️' }
+    ];
+
+    const LEADERBOARD_COLONIES = [
+      { name: 'Arera Colony E-4', score: 94, badge: 'Gold Ward' },
+      { name: 'Shakti Nagar Sector B', score: 89, badge: 'Rising Star' },
+      { name: 'Saket Nagar Gate 2', score: 85, badge: 'Clean Zone' },
+      { name: 'Badanpur Main & Colony', score: 78, badge: 'Active Focus' }
+    ];
+
+    function renderRewardsAndLeaderboard() {
+      document.getElementById('citizen-points-display').textContent = state.citizenPoints;
+      document.getElementById('rewards-tab-points').textContent = state.citizenPoints;
+
+      const grid = document.getElementById('rewards-grid');
+      grid.innerHTML = REWARD_PARTNERS.map(item => {
+        const redeemed = state.redeemedCoupons.includes(item.id);
+        const canAfford = state.citizenPoints >= item.cost;
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between shadow-sm">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-2xl">${item.icon}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">${item.cost} Pts</span>
+              </div>
+              <h4 class="font-extrabold text-sm text-slate-900">${item.title}</h4>
+              <p class="text-xs text-slate-500">${item.partner}</p>
+            </div>
+            <button
+              onclick="redeemReward('${item.id}', ${item.cost}, '${item.title}')"
+              ${redeemed || !canAfford ? 'disabled' : ''}
+              class="mt-4 w-full py-2 px-3 rounded-xl text-xs font-bold transition ${
+                redeemed
+                  ? 'bg-emerald-100 text-emerald-800 cursor-default'
+                  : canAfford
+                    ? 'bg-slate-900 hover:bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+              }"
+            >
+              ${redeemed ? '✓ Coupon Redeemed (SWACHH54)' : canAfford ? 'Redeem Reward' : 'Need More Points'}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      const lb = document.getElementById('leaderboard-list');
+      lb.innerHTML = LEADERBOARD_COLONIES.map((col, idx) => `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="w-7 h-7 rounded-lg ${idx === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-200 text-slate-700'} font-extrabold text-xs flex items-center justify-center">
+              #${idx + 1}
+            </span>
+            <div>
+              <div class="text-sm font-bold text-slate-900">${col.name}</div>
+              <div class="text-[11px] text-emerald-700 font-semibold">${col.badge}</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <span class="text-sm font-extrabold text-slate-900">${col.score}%</span>
+            <div class="w-16 h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1">
+              <div class="h-full bg-emerald-500" style="width: ${col.score}%"></div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function redeemReward(id, cost, title) {
+      if (state.citizenPoints < cost || state.redeemedCoupons.includes(id)) return;
+      state.citizenPoints -= cost;
+      state.redeemedCoupons.push(id);
+      saveState();
+      renderRewardsAndLeaderboard();
+      showToast(`Redeemed "${title}"! Show code SWACHH54 at partner counter.`, 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. BMC COMMAND CENTER: LEAFLET MAP, HEATMAP & ROUTE OPTIMIZER
+    // -----------------------------------------------------------------------
+    function initOrRefreshMap() {
+      if (!map) {
+        map = L.map('bmc-map').setView([23.2305, 77.4328], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors • BMC GIS'
+        }).addTo(map);
+
+        markersLayer = L.layerGroup().addTo(map);
+        heatmapLayer = L.layerGroup().addTo(map);
+      } else {
+        map.invalidateSize();
+      }
+      renderMapElements();
+    }
+
+    function setMapFilter(filter) {
+      mapFilter = filter;
+      ['All', 'Pending', 'Assigned', 'Resolved'].forEach(f => {
+        const btn = document.getElementById(`mfilter-${f}`);
+        if (f === filter) {
+          btn.className = 'mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white';
+        } else {
+          btn.className = 'mfilter-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200';
+        }
+      });
+      renderMapElements();
+    }
+
+    function toggleHeatmap() {
+      showHeatmap = !showHeatmap;
+      const btn = document.getElementById('btn-heatmap');
+      btn.innerHTML = `<i data-lucide="flame" class="w-3.5 h-3.5"></i><span>Heatmap: ${showHeatmap ? 'ON' : 'OFF'}</span>`;
+      lucide.createIcons();
+      renderMapElements();
+    }
+
+    function renderMapElements() {
+      if (!map || !markersLayer) return;
+      markersLayer.clearLayers();
+      heatmapLayer.clearLayers();
+
+      const filtered = state.tickets.filter(t => mapFilter === 'All' || t.status === mapFilter);
+
+      filtered.forEach(ticket => {
+        const color = ticket.status === 'Pending' ? '#F43F5E' : (ticket.status === 'Assigned' ? '#F59E0B' : '#10B981');
+        const pulseClass = ticket.status === 'Pending' ? 'pulse-marker' : '';
+
+        const customIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div class="${pulseClass}" style="background:${color}; width:18px; height:18px; border-radius:9999px; border:3px solid white; box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        });
+
+        const marker = L.marker([ticket.lat, ticket.lng], { icon: customIcon }).addTo(markersLayer);
+        marker.bindPopup(`
+          <div style="min-width:190px; font-family:Inter,sans-serif;">
+            <div style="font-size:10px; font-weight:800; color:#64748B;">${ticket.id} • ${ticket.severity.toUpperCase()}</div>
+            <div style="font-size:13px; font-weight:800; color:#0F172A; margin:2px 0;">${ticket.location}</div>
+            <div style="font-size:11px; color:#334155; margin-bottom:6px;">${ticket.type} (${ticket.status})</div>
+            <img src="${ticket.afterImg || ticket.beforeImg}" style="width:100%; height:85px; object-fit:cover; border-radius:6px;" />
+          </div>
+        `);
+
+        // Heatmap intensity circle for unresolved spots
+        if (showHeatmap && ticket.status !== 'Resolved') {
+          L.circle([ticket.lat, ticket.lng], {
+            color: color,
+            fillColor: color,
+            fillOpacity: ticket.severity === 'High' ? 0.25 : 0.15,
+            weight: 1,
+            radius: ticket.severity === 'High' ? 140 : 95
+          }).addTo(heatmapLayer);
+        }
+      });
+
+      drawOptimizedPolyline();
+    }
+
+    // Nearest-Neighbor Route Optimization over Pending + Assigned hotspots
+    function optimizeAndDispatchRoute() {
+      const activeTickets = state.tickets.filter(t => t.status !== 'Resolved');
+      if (activeTickets.length === 0) {
+        showToast('All hotspots in Badanpur & Shakti Nagar are already clean!', 'info');
+        return;
+      }
+
+      // Start depot: Ward 54 Shakti Nagar Depot
+      let currentPos = { lat: 23.2335, lng: 77.4300 };
+      const unvisited = [...activeTickets];
+      const orderedIds = [];
+
+      while (unvisited.length > 0) {
+        let nearestIdx = 0;
+        let minDist = Infinity;
+        unvisited.forEach((t, idx) => {
+          const d = Math.hypot(t.lat - currentPos.lat, t.lng - currentPos.lng);
+          if (d < minDist) {
+            minDist = d;
+            nearestIdx = idx;
+          }
+        });
+        const chosen = unvisited.splice(nearestIdx, 1)[0];
+        chosen.status = 'Assigned';
+        chosen.assignedVan = 'MP-04-SW-102';
+        orderedIds.push(chosen.id);
+        currentPos = { lat: chosen.lat, lng: chosen.lng };
+      }
+
+      state.routeOptimized = true;
+      state.optimizedOrder = orderedIds;
+      saveState();
+
+      document.getElementById('optimization-metrics').classList.remove('hidden');
+      document.getElementById('opt-dist-saved').textContent = `${(orderedIds.length * 0.85).toFixed(1)} km (-26%)`;
+      document.getElementById('opt-time-saved').textContent = `${orderedIds.length * 6} mins • ${(orderedIds.length * 0.3).toFixed(1)}L`;
+
+      renderAll();
+      showToast(`Optimized ${orderedIds.length}-stop route dispatched to Van MP-04-SW-102!`, 'amber');
+    }
+
+    function drawOptimizedPolyline() {
+      if (!map) return;
+      if (routePolyline) {
+        map.removeLayer(routePolyline);
+        routePolyline = null;
+      }
+
+      const activeStops = getOrderedActiveStops();
+      if (activeStops.length === 0) return;
+
+      const coords = [[23.2335, 77.4300], ...activeStops.map(s => [s.lat, s.lng])];
+      routePolyline = L.polyline(coords, {
+        color: '#2563EB',
+        weight: 4,
+        opacity: 0.85,
+        dashArray: state.routeOptimized ? null : '8, 8'
+      }).addTo(map);
+    }
+
+    function simulateVanMovement() {
+      if (!map) initOrRefreshMap();
+      const stops = getOrderedActiveStops();
+      if (stops.length === 0) {
+        showToast('No pending stops on route to simulate.', 'info');
+        return;
+      }
+
+      if (vanAnimInterval) clearInterval(vanAnimInterval);
+
+      const waypoints = [[23.2335, 77.4300], ...stops.map(s => [s.lat, s.lng])];
+      let stepIndex = 0;
+
+      const vanIcon = L.divIcon({
+        className: 'van-gps-icon',
+        html: `<div style="background:#0F172A; color:#10B981; border:2px solid #10B981; padding:3px 6px; border-radius:8px; font-size:11px; font-weight:800; box-shadow:0 4px 10px rgba(0,0,0,0.4); white-space:nowrap;">🚛 MP-04-SW-102</div>`,
+        iconSize: [96, 26],
+        iconAnchor: [48, 13]
+      });
+
+      if (vanMarker) map.removeLayer(vanMarker);
+      vanMarker = L.marker(waypoints[0], { icon: vanIcon }).addTo(map);
+      showToast('Live GPS telemetry active for Van MP-04-SW-102...', 'amber');
+
+      vanAnimInterval = setInterval(() => {
+        stepIndex++;
+        if (stepIndex >= waypoints.length) {
+          clearInterval(vanAnimInterval);
+          showToast('Van MP-04-SW-102 reached final hotspot in Badanpur!', 'success');
+          return;
+        }
+        vanMarker.setLatLng(waypoints[stepIndex]);
+        map.panTo(waypoints[stepIndex], { animate: true });
+      }, 1400);
+    }
+
+    function getOrderedActiveStops() {
+      const active = state.tickets.filter(t => t.status !== 'Resolved');
+      if (state.optimizedOrder && state.optimizedOrder.length > 0) {
+        const mapById = new Map(active.map(t => [t.id, t]));
+        const ordered = state.optimizedOrder.map(id => mapById.get(id)).filter(Boolean);
+        const remaining = active.filter(t => !state.optimizedOrder.includes(t.id));
+        return [...ordered, ...remaining];
+      }
+      return active;
+    }
+
+    function renderSupervisorDashboard() {
+      const unresolved = state.tickets.filter(t => t.status !== 'Resolved').length;
+      const resolved = state.tickets.filter(t => t.status === 'Resolved').length;
+      const total = state.tickets.length;
+      const cleanScore = Math.min(99, Math.round(72 + (resolved / Math.max(1, total)) * 25));
+
+      document.getElementById('kpi-unresolved').textContent = unresolved;
+      document.getElementById('kpi-clean-score').textContent = `${cleanScore}%`;
+      document.getElementById('kpi-waste-diverted').textContent = `${1280 + resolved * 65} kg`;
+      document.getElementById('opt-queue-count').textContent = `${unresolved} Hotspots`;
+
+      const tbody = document.getElementById('supervisor-table-body');
+      tbody.innerHTML = state.tickets.map(t => {
+        const sevClass = t.severity === 'High' ? 'bg-rose-50 text-rose-700 border-rose-200' : (t.severity === 'Medium' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200');
+        const statClass = t.status === 'Pending' ? 'text-rose-600 font-bold' : (t.status === 'Assigned' ? 'text-amber-600 font-bold' : 'text-emerald-600 font-bold');
+
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-3 px-4 font-mono text-xs font-bold text-slate-700">${t.id}</td>
+            <td class="py-3 px-4 font-semibold text-slate-900">${t.location}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${t.type}</td>
+            <td class="py-3 px-4">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold border ${sevClass}">${t.severity}</span>
+            </td>
+            <td class="py-3 px-4 text-xs ${statClass}">${t.status}</td>
+            <td class="py-3 px-4 text-right">
+              ${t.status === 'Pending'
+                ? `<button onclick="assignSingleTicket('${t.id}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-emerald-600 text-white text-xs font-bold transition">Assign Van</button>`
+                : t.status === 'Assigned'
+                  ? `<span class="text-xs font-semibold text-amber-700">Van MP-04-SW-102</span>`
+                  : `<span class="text-xs font-bold text-emerald-600">✓ Verified</span>`
+              }
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      if (map) renderMapElements();
+    }
+
+    function assignSingleTicket(id) {
+      const ticket = state.tickets.find(t => t.id === id);
+      if (!ticket) return;
+      ticket.status = 'Assigned';
+      ticket.assignedVan = 'MP-04-SW-102';
+      saveState();
+      renderAll();
+      showToast(`Ticket ${id} assigned to Van MP-04-SW-102.`, 'amber');
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. SAFAI MITRA APP (SANITATION WORKER / DRIVER VIEW)
+    // -----------------------------------------------------------------------
+    function speakHindiRoutePrompt() {
+      const stops = getOrderedActiveStops();
+      const msg = stops.length > 0
+        ? `अगला स्टॉप: ${stops[0].location}। कृपया कचरा उठाने के बाद फोटो अपलोड करें।`
+        : 'शाबाश! बदनपुर और शक्ति नगर के सभी पॉइंट्स साफ हो चुके हैं।';
+
+      document.getElementById('hindi-instruction-text').textContent = msg;
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(msg);
+        utter.lang = 'hi-IN';
+        window.speechSynthesis.speak(utter);
+      }
+      showToast('Hindi audio guidance played for Safai Mitra.', 'info');
+    }
+
+    function renderDriverView() {
+      const activeStops = getOrderedActiveStops();
+      const completedStops = state.tickets.filter(t => t.status === 'Resolved');
+
+      document.getElementById('driver-pending-stops').textContent = activeStops.length;
+      document.getElementById('driver-completed-stops').textContent = completedStops.length;
+
+      const list = document.getElementById('driver-stops-list');
+
+      if (activeStops.length === 0) {
+        list.innerHTML = `
+          <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-8 text-center space-y-2">
+            <div class="text-4xl">🎉</div>
+            <h3 class="text-lg font-extrabold text-emerald-900">All Assigned Stops Cleaned!</h3>
+            <p class="text-xs text-emerald-700">Badanpur & Shakti Nagar Ward 54 route is 100% complete.</p>
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = activeStops.map((stop, index) => `
+        <div class="bg-white rounded-2xl border-2 ${index === 0 ? 'border-amber-400 shadow-md' : 'border-slate-200'} p-4 sm:p-5 space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <div class="w-9 h-9 rounded-xl ${index === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-white'} font-extrabold text-sm flex items-center justify-center shrink-0">
+                #${index + 1}
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-bold text-slate-500">${stop.id}</span>
+                  ${index === 0 ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase">Next Stop</span>' : ''}
+                </div>
+                <h3 class="text-base font-extrabold text-slate-900 mt-0.5">${stop.location}</h3>
+                <p class="text-xs text-slate-600 mt-0.5">${stop.type} • ${stop.note}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <img src="${stop.beforeImg}" alt="Before" class="w-20 h-14 rounded-lg object-cover shrink-0" />
+            <div class="text-xs text-slate-600">
+              <div class="font-bold text-slate-800">Citizen Reported Hotspot</div>
+              <div>GPS: ${stop.lat.toFixed(4)}° N, ${stop.lng.toFixed(4)}° E</div>
+            </div>
+          </div>
+
+          <button onclick="openCleanupModal('${stop.id}')" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold text-sm shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition">
+            <i data-lucide="camera" class="w-5 h-5"></i>
+            <span>Mark Cleaned & Upload After Photo</span>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function openCleanupModal(ticketId) {
+      const ticket = state.tickets.find(t => t.id === ticketId);
+      if (!ticket) return;
+      activeCleanupTicketId = ticketId;
+      customUploadedAfterDataURI = null;
+
+      document.getElementById('modal-stop-location').textContent = ticket.location;
+      document.getElementById('modal-after-preview').src = createSceneDataURI('clean', ticket.location.split('(')[0].trim());
+      document.getElementById('modal-timestamp').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('cleanup-modal').classList.remove('hidden');
+    }
+
+    function closeCleanupModal() {
+      document.getElementById('cleanup-modal').classList.add('hidden');
+      activeCleanupTicketId = null;
+    }
+
+    function handleDriverAfterUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        customUploadedAfterDataURI = e.target.result;
+        document.getElementById('modal-after-preview').src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function confirmSpotCleaned() {
+      if (!activeCleanupTicketId) return;
+      const ticket = state.tickets.find(t => t.id === activeCleanupTicketId);
+      if (ticket) {
+        ticket.status = 'Resolved';
+        ticket.afterImg = customUploadedAfterDataURI || createSceneDataURI('clean', ticket.location.split('(')[0].trim());
+        state.citizenPoints += 25; // Bonus verification reward to citizen
+        saveState();
+      }
+      closeCleanupModal();
+      renderAll();
+      showToast(`Ticket ${ticket.id} marked CLEANED! Before/After proof synced to Citizen Portal (+25 Bonus Pts).`, 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. MASTER RENDER & BOOTSTRAP
+    // -----------------------------------------------------------------------
+    function renderAll() {
+      applyLanguage();
+      renderCitizenTickets();
+      renderRewardsAndLeaderboard();
+      renderSupervisorDashboard();
+      renderDriverView();
+      lucide.createIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      switchCitizenTab(state.citizenTab || 'report');
+      runAIClassifier('wet');
+      switchRole(state.currentRole || 'citizen');
+    });
+  </script>
+</body>
+</html>
